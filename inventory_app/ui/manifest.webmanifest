@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "Angela's Inventory",
+  "short_name": "Inventory",
+  "description": "Offline-first stock tracking for Angela.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fdf6f8",
+  "theme_color": "#a84d6c",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
