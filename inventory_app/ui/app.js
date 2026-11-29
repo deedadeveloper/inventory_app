@@ -236,7 +236,7 @@ els.itemForm.addEventListener("submit", async event => {
     if (!sku || !name) throw new Error("SKU and item name are required.");
     if (!Number.isFinite(reorder) || reorder < 0) throw new Error("Low-stock alert must be 0 or greater.");
     if (state.items.some(item => String(item.sku).toLowerCase() === sku.toLowerCase())) throw new Error("That SKU already exists.");
-    await addItem({ sku, name, unit, quantity: 0, reorder_level: roundQty(reorder), low_stock: roundQty(reorder) >= 0 });
+    await addItem({ sku, name, unit, quantity: 0, reorder_level: roundQty(reorder) });
     els.itemSku.value = "";
     els.itemName.value = "";
     els.itemReorder.value = "0";
