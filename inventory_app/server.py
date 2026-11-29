@@ -71,8 +71,15 @@ class InventoryRequestHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send_file(UI_DIR / "index.html", "text/html; charset=utf-8")
             return
-        if path == "/app.js":
-            self._send_file(UI_DIR / "app.js", "application/javascript; charset=utf-8")
+        static_files = {
+            "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+            "/sw.js": ("sw.js", "application/javascript; charset=utf-8"),
+            "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json; charset=utf-8"),
+            "/icon.svg": ("icon.svg", "image/svg+xml"),
+        }
+        if path in static_files:
+            filename, content_type = static_files[path]
+            self._send_file(UI_DIR / filename, content_type)
             return
 
         if path == "/api/items":
