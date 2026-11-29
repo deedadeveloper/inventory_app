@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Angela's Inventory App</title>
+  <style>
+    :root {
+      --bg: #fdf6f8;
+      --card: #ffffff;
+      --ink: #38222a;
+      --muted: #7a5c67;
+      --accent: #b85d7b;
+      --accent-dark: #93415d;
+      --accent-soft: #fae8ee;
+      --border: #edd5de;
+      --low-bg: #fff1e6;
+      --low-ink: #9c4215;
+      --ok-bg: #f6ebf0;
+      --ok-ink: #7d354f;
+      --err-bg: #fde8ec;
+      --err-ink: #9f1d35;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at top left, #fceef3 0%, transparent 45%),
+        radial-gradient(circle at bottom right, #f9e6ed 0%, transparent 45%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+    }
+    header {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, #c26886 0%, #a84d6c 100%);
+      color: #ffffff;
+      padding: 22px 24px;
+      border-bottom: 3px solid var(--accent-dark);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .header-copy {
+      position: relative;
+      z-index: 1;
+      padding-left: 10px;
+      flex: 1 1 220px;
+      min-width: 0;
+    }
+    header h1 {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    header p {
+      margin: 4px 0 0;
+      font-size: 0.9rem;
+      opacity: 0.94;
+    }
+    .floral-left,
+    .floral-right {
+      position: absolute;
+      pointer-events: none;
+      opacity: 0.92;
+      z-index: 0;
+    }
+    .floral-left {
+      top: -6px;
+      left: -6px;
+      width: 132px;
+      height: 112px;
+    }
+    .floral-right {
+      bottom: 0;
+      right: 0;
+      width: 112px;
+      height: 96px;
+    }
+    .low-badge {
+      position: relative;
+      z-index: 1;
+      flex-shrink: 0;
+      margin-left: auto;
+      background: #fff7fa;
+      color: #8c3855;
+      border: 1.5px solid #f2c4d4;
+      font-weight: 700;
+      font-size: 0.85rem;
+      padding: 6px 14px;
+      border-radius: 999px;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(102, 34, 58, 0.14);
+    }
+    main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      gap: 16px;
+    }
+    @media (min-width: 820px) {
+      .top-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+    }
+    .card {
+      position: relative;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 3px 10px rgba(184, 93, 123, 0.06);
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.12rem;
+      color: #6b2d43;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .card h2::before {
+      content: "✿";
+      color: #d47a98;
+      font-size: 0.95rem;
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #593341;
+      margin-bottom: 4px;
+    }
+    input, select, button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #e3c2ce;
+      font-size: 1rem;
+      background: #fffcfd;
+      color: var(--ink);
+    }
+    input:focus, select:focus {
+      outline: 2px solid #d47a98;
+      outline-offset: 1px;
+    }
+    .field { margin-bottom: 12px; }
+    button {
+      background: linear-gradient(135deg, #c76b89 0%, #ad4f6e 100%);
+      color: #ffffff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(173, 79, 110, 0.22);
+    }
+    button:hover {
+      background: linear-gradient(135deg, #b85d7b 0%, #93415d 100%);
+    }
+    button.secondary {
+      background: var(--accent-soft);
+      color: #6b2d43;
+      border: 1px solid #e7c2cf;
+      box-shadow: none;
+    }
+    button.secondary:hover {
+      background: #f5dce5;
+    }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .toolbar button { width: auto; }
+    .toolbar input {
+      width: auto;
+      flex: 1 1 180px;
+      min-width: 0;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border-radius: 10px;
+      border: 1px solid #f2dfe6;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    thead {
+      background: #fdf1f5;
+    }
+    th {
+      color: #6b2d43;
+      font-weight: 700;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid #f5e5eb;
+      white-space: nowrap;
+    }
+    tr.low {
+      background: var(--low-bg);
+      color: var(--low-ink);
+      font-weight: 600;
+    }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      display: none;
+    }
+    .banner.ok {
+      display: block;
+      background: var(--ok-bg);
+      color: var(--ok-ink);
+      border: 1px solid #e5bfd0;
+    }
+    .banner.err {
+      display: block;
+      background: var(--err-bg);
+      color: var(--err-ink);
+      border: 1px solid #f3b8c4;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <!-- Top-left botanical cluster -->
+    <svg class="floral-left" viewBox="0 0 140 120" fill="none" aria-hidden="true">
+      <path d="M12 72C26 52 46 42 74 40" stroke="#f7cedc" stroke-width="2" stroke-linecap="round"/>
+      <path d="M22 44C32 32 48 24 66 22" stroke="#f7cedc" stroke-width="1.8" stroke-linecap="round"/>
+      <ellipse cx="44" cy="24" rx="9" ry="4.5" transform="rotate(-28 44 24)" fill="#f7cedc" fill-opacity="0.55"/>
+      <ellipse cx="62" cy="42" rx="10" ry="4.5" transform="rotate(-15 62 42)" fill="#f7cedc" fill-opacity="0.55"/>
+      <ellipse cx="38" cy="58" rx="9" ry="4.5" transform="rotate(25 38 58)" fill="#f7cedc" fill-opacity="0.45"/>
+      <!-- Large cream/blush flower -->
+      <g transform="translate(24, 24)">
+        <ellipse cx="0" cy="-12" rx="5.5" ry="11" fill="#fff5f8"/>
+        <ellipse cx="11" cy="-4" rx="5.5" ry="11" transform="rotate(72 11 -4)" fill="#fff5f8"/>
+        <ellipse cx="7" cy="10" rx="5.5" ry="11" transform="rotate(144 7 10)" fill="#fff5f8"/>
+        <ellipse cx="-7" cy="10" rx="5.5" ry="11" transform="rotate(216 -7 10)" fill="#fff5f8"/>
+        <ellipse cx="-11" cy="-4" rx="5.5" ry="11" transform="rotate(288 -11 -4)" fill="#fff5f8"/>
+        <circle cx="0" cy="0" r="5" fill="#f3b673"/>
+      </g>
+      <!-- Coral-rose flower -->
+      <g transform="translate(28, 66)">
+        <ellipse cx="0" cy="-11" rx="5" ry="10" fill="#ffd1df"/>
+        <ellipse cx="10" cy="-3" rx="5" ry="10" transform="rotate(72 10 -3)" fill="#ffd1df"/>
+        <ellipse cx="6" cy="9" rx="5" ry="10" transform="rotate(144 6 9)" fill="#ffd1df"/>
+        <ellipse cx="-6" cy="9" rx="5" ry="10" transform="rotate(216 -6 9)" fill="#ffd1df"/>
+        <ellipse cx="-10" cy="-3" rx="5" ry="10" transform="rotate(288 -10 -3)" fill="#ffd1df"/>
+        <circle cx="0" cy="0" r="4.5" fill="#8f3654"/>
+      </g>
+      <!-- Small blossom accent -->
+      <g transform="translate(56, 30)">
+        <circle cx="0" cy="-5" r="3.2" fill="#fff5f8"/>
+        <circle cx="5" cy="0" r="3.2" fill="#fff5f8"/>
+        <circle cx="0" cy="5" r="3.2" fill="#fff5f8"/>
+        <circle cx="-5" cy="0" r="3.2" fill="#fff5f8"/>
+        <circle cx="0" cy="0" r="2.2" fill="#f3b673"/>
+      </g>
+    </svg>
+
+    <div class="header-copy">
+      <h1>Angela's Inventory App</h1>
+      <p>Quick stock check-ins, check-outs, and low-supply alerts for the day.</p>
+    </div>
+
+    <span id="lowStockBadge" class="low-badge">0 low</span>
+
+    <!-- Bottom-right botanical cluster -->
+    <svg class="floral-right" viewBox="0 0 140 120" fill="none" aria-hidden="true">
+      <path d="M126 52C112 72 92 86 64 92" stroke="#f7cedc" stroke-width="2" stroke-linecap="round"/>
+      <path d="M114 84C100 94 84 100 66 102" stroke="#f7cedc" stroke-width="1.8" stroke-linecap="round"/>
+      <ellipse cx="96" cy="70" rx="10" ry="4.5" transform="rotate(-32 96 70)" fill="#f7cedc" fill-opacity="0.55"/>
+      <ellipse cx="78" cy="86" rx="9" ry="4.5" transform="rotate(-18 78 86)" fill="#f7cedc" fill-opacity="0.5"/>
+      <ellipse cx="106" cy="94" rx="9" ry="4.5" transform="rotate(18 106 94)" fill="#f7cedc" fill-opacity="0.45"/>
+      <!-- Rose-petal flower -->
+      <g transform="translate(106, 86)">
+        <ellipse cx="0" cy="-11" rx="5" ry="10" fill="#ffd1df"/>
+        <ellipse cx="10" cy="-3" rx="5" ry="10" transform="rotate(72 10 -3)" fill="#ffd1df"/>
+        <ellipse cx="6" cy="9" rx="5" ry="10" transform="rotate(144 6 9)" fill="#ffd1df"/>
+        <ellipse cx="-6" cy="9" rx="5" ry="10" transform="rotate(216 -6 9)" fill="#ffd1df"/>
+        <ellipse cx="-10" cy="-3" rx="5" ry="10" transform="rotate(288 -10 -3)" fill="#ffd1df"/>
+        <circle cx="0" cy="0" r="4.5" fill="#f3b673"/>
+      </g>
+      <!-- Small blossom accent -->
+      <g transform="translate(76, 62)">
+        <circle cx="0" cy="-5" r="3.2" fill="#fff5f8"/>
+        <circle cx="5" cy="0" r="3.2" fill="#fff5f8"/>
+        <circle cx="0" cy="5" r="3.2" fill="#fff5f8"/>
+        <circle cx="-5" cy="0" r="3.2" fill="#fff5f8"/>
+        <circle cx="0" cy="0" r="2.2" fill="#f3b673"/>
+      </g>
+    </svg>
+  </header>
+
+  <main>
+    <div id="statusBanner" class="banner" role="status" aria-live="polite"></div>
+
+    <div class="top-grid">
+      <section class="card">
+        <h2>Record Stock Movement</h2>
+        <form id="movementForm">
+          <div class="field">
+            <label for="moveItem">Item</label>
+            <select id="moveItem" required></select>
+          </div>
+          <div class="field">
+            <label for="moveAction">Action</label>
+            <select id="moveAction">
+              <option value="in">Stock In (+)</option>
+              <option value="out">Stock Out (-)</option>
+              <option value="adjust">Adjust Exact Count (=)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label id="qtyLabel" for="moveQty">Quantity</label>
+            <input id="moveQty" type="text" inputmode="decimal" placeholder="e.g. 10 or 2.5" required />
+          </div>
+          <div id="reasonWrap" class="field hidden">
+            <label for="moveReason">Reason for Adjustment</label>
+            <input id="moveReason" type="text" placeholder="e.g. Shelf count check" />
+          </div>
+          <button type="submit">Save Movement</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Add New Item</h2>
+        <form id="itemForm">
+          <div class="field">
+            <label for="itemSku">SKU / Item Code</label>
+            <input id="itemSku" type="text" placeholder="e.g. BOLT-M6" required />
+          </div>
+          <div class="field">
+            <label for="itemName">Item Name</label>
+            <input id="itemName" type="text" placeholder="e.g. M6 Hex Bolts" required />
+          </div>
+          <div class="field">
+            <label for="itemUnit">Unit</label>
+            <input id="itemUnit" type="text" value="units" required />
+          </div>
+          <div class="field">
+            <label for="itemReorder">Low-Stock Alert At</label>
+            <input id="itemReorder" type="text" inputmode="decimal" value="0" />
+          </div>
+          <button type="submit">Create Item</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Current Stock</h2>
+      <div class="toolbar">
+        <input id="searchInput" type="search" placeholder="Search name or code..." aria-label="Search items" />
+        <button id="toggleLowStock" type="button" class="secondary">Show Low Stock Only</button>
+        <button id="refreshBtn" type="button" class="secondary">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>SKU</th>
+              <th>Name</th>
+              <th>On Hand</th>
+              <th>Reorder At</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="itemsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Recent Movements</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Item</th>
+              <th>Action</th>
+              <th>Change</th>
+              <th>After</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody id="movementsBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
