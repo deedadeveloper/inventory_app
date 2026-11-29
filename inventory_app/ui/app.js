@@ -173,57 +173,117 @@ async function addItem(item) {
 }
 
 async function saveMovement(itemId, action, quantity, reason) {
+  if (!Number.isSafeInteger(itemId) || itemId < 1) throw new Error("Choose a valid inventory item.");
+  if (!["in", "out", "adjust"].includes(action)) throw new Error("Choose Stock In, Stock Out, or Adjust Count.");
+  if (!Number.isFinite(quantity) || quantity < 0 || (action !== "adjust" && quantity <= 0)) {
+    throw new Error(action === "adjust" ? "Enter a valid exact count (zero is allowed)." : "Enter a quantity greater than zero.");
+  }
+  if (action === "adjust" && !reason.trim()) throw new Error("Enter a reason for this count adjustment.");
+
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let pendingError = null;
+    let savedItem = null;
     const tx = db.transaction(["items", "movements"], "readwrite");
     const items = tx.objectStore("items");
     const movements = tx.objectStore("movements");
-    const getRequest = items.get(itemId);
-    let savedItem;
-    getRequest.onsuccess = () => {
-      const current = getRequest.result;
-      if (!current) { tx.abort(); reject(new Error("Item not found.")); return; }
-      const item = enrichItem(current);
-      let nextQuantity;
-      let delta;
-      if (action === "in") { delta = roundQty(quantity); nextQuantity = roundQty(item.quantity + delta); }
-      else if (action === "out") {
-        if (quantity > item.quantity) { tx.abort(); reject(new Error("Not enough stock on hand.")); return; }
-        delta = roundQty(-quantity); nextQuantity = roundQty(item.quantity + delta);
-      } else { nextQuantity = roundQty(quantity); delta = roundQty(nextQuantity - item.quantity); }
 
-      savedItem = enrichItem({ ...item, quantity: nextQuantity, updated_at: new Date().toISOString() });
-      items.put(savedItem);
-      movements.add({
-        created_at: new Date().toLocaleString(),
-        item_name: item.name, sku: item.sku, unit: item.unit, action, delta,
-        resulting_qty: nextQuantity,
-        reason: reason || (action === "in" ? "Stock in" : action === "out" ? "Stock out" : "Count adjustment"),
-      });
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      db.close();
+      if (error) reject(error);
+      else resolve(value);
     };
-    tx.oncomplete = () => { db.close(); resolve(savedItem); };
-    tx.onerror = () => { const error = tx.error; db.close(); reject(error || new Error("Could not save stock movement.")); };
-    tx.onabort = () => { const error = tx.error; db.close(); if (error) reject(error); };
+
+    tx.oncomplete = () => finish(null, savedItem);
+    tx.onerror = () => { pendingError = pendingError || tx.error || new Error("Could not save the stock movement."); };
+    tx.onabort = () => finish(pendingError || tx.error || new Error("The stock movement was cancelled. Nothing was changed."));
+
+    const getRequest = items.get(itemId);
+    getRequest.onerror = () => {
+      pendingError = getRequest.error || new Error("Could not read the selected item.");
+    };
+    getRequest.onsuccess = () => {
+      try {
+        const current = getRequest.result;
+        if (!current) throw new Error("That item could not be found. Refresh the inventory and try again.");
+
+        const item = enrichItem(current);
+        let nextQuantity;
+        let delta;
+
+        if (action === "in") {
+          delta = roundQty(quantity);
+          nextQuantity = roundQty(item.quantity + delta);
+        } else if (action === "out") {
+          if (quantity > item.quantity) throw new Error(`Only ${item.quantity} ${item.unit} are available.`);
+          delta = roundQty(-quantity);
+          nextQuantity = roundQty(item.quantity + delta);
+        } else {
+          nextQuantity = roundQty(quantity);
+          delta = roundQty(nextQuantity - item.quantity);
+        }
+
+        const timestamp = new Date();
+        savedItem = enrichItem({ ...item, quantity: nextQuantity, updated_at: timestamp.toISOString() });
+
+        // Both writes share one transaction: either the quantity and its history
+        // entry are saved together, or neither change is committed.
+        items.put(savedItem);
+        movements.add({
+          created_at: timestamp.toLocaleString(),
+          created_at_iso: timestamp.toISOString(),
+          item_id: item.id,
+          item_name: item.name,
+          sku: item.sku,
+          unit: item.unit,
+          action,
+          delta,
+          resulting_qty: nextQuantity,
+          reason: reason.trim() || (action === "in" ? "Stock received" : action === "out" ? "Stock used" : "Count adjustment")
+        });
+      } catch (error) {
+        pendingError = error;
+        try { tx.abort(); } catch (_) { finish(error); }
+      }
+    };
   });
 }
 
 els.moveAction.addEventListener("change", updateActionFields);
 els.movementForm.addEventListener("submit", async event => {
   event.preventDefault();
+  const submitButton = els.movementForm.querySelector('button[type="submit"]');
+  if (submitButton.disabled) return;
+
+  submitButton.disabled = true;
+  submitButton.textContent = "Saving movement…";
   try {
     const itemId = Number(els.moveItem.value);
-    const quantity = Number(els.moveQty.value);
+    const quantityText = els.moveQty.value.trim();
+    const quantity = quantityText === "" ? NaN : Number(quantityText);
     const action = els.moveAction.value;
     const reason = els.moveReason.value.trim();
-    if (!itemId) throw new Error("Pick an item first.");
-    if (!Number.isFinite(quantity) || quantity < 0 || (action !== "adjust" && quantity <= 0)) throw new Error("Enter a valid quantity.");
-    if (action === "adjust" && !reason) throw new Error("A reason is required for stock adjustments.");
+
+    if (!state.items.some(item => item.id === itemId)) throw new Error("Choose an item from the list first.");
+    if (!Number.isFinite(quantity) || quantity < 0 || (action !== "adjust" && quantity <= 0)) {
+      throw new Error(action === "adjust" ? "Enter a valid exact count. Zero is allowed." : "Enter a quantity greater than zero.");
+    }
+    if (action === "adjust" && !reason) throw new Error("Enter a reason for this count adjustment.");
+
     const item = await saveMovement(itemId, action, quantity, reason);
     els.moveQty.value = "";
     els.moveReason.value = "";
     await loadAll();
-    showMessage(`Saved ${action} for ${item.name} — ${item.quantity} ${item.unit} left.`);
-  } catch (error) { showMessage(error.message, true); }
+    showMessage(`Saved ${action === "in" ? "stock received" : action === "out" ? "stock used" : "count adjustment"} for ${item.name}. New balance: ${item.quantity} ${item.unit}.`);
+  } catch (error) {
+    showMessage(error?.message || "The movement could not be saved. Please try again.", true);
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Save Movement";
+  }
 });
 
 els.itemForm.addEventListener("submit", async event => {

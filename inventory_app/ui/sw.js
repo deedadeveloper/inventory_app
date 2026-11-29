@@ -1,4 +1,4 @@
-const CACHE_NAME = "angelas-inventory-v1";
+const CACHE_NAME = "angelas-inventory-v2";
 const APP_FILES = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => {
