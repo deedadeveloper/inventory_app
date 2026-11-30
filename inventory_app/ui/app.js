@@ -1,6 +1,17 @@
-const DB_NAME = "angelas_inventory";
-const DB_VERSION = 1;
-const LEGACY_KEY = "angelas_inventory_v1";
+// Angela's Inventory App — frontend wired to the local Python API.
+//
+// Source of truth is the SQLite database behind the local server
+// (inventory_service.py), reached at /api/items and /api/movements on
+// http://127.0.0.1:8000. The server must be running for the app to work:
+// the app shell is cached offline by the service worker, but inventory
+// data is NOT stored in the browser anymore.
+//
+// History: earlier versions stored items and movements in IndexedDB and
+// never talked to the API. That IndexedDB data (if any exists in this
+// browser) is left untouched but is no longer read — the SQLite database
+// is the only inventory store now. There is no auth on the API yet, so
+// the server must stay bound to 127.0.0.1 (see README.md).
+
 const state = { items: [], movements: [], lowStockOnly: false, searchQuery: "" };
 
 const els = {
@@ -25,67 +36,46 @@ const els = {
   movementsBody: document.getElementById("movementsBody"),
 };
 
-function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains("items")) {
-        db.createObjectStore("items", { keyPath: "id", autoIncrement: true });
-      }
-      if (!db.objectStoreNames.contains("movements")) {
-        db.createObjectStore("movements", { keyPath: "id", autoIncrement: true });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("Could not open local inventory database."));
+// --- API layer -----------------------------------------------------------
+
+async function apiRequest(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
   });
+  let data = {};
+  try { data = await response.json(); } catch (_) { /* non-JSON error body */ }
+  if (!response.ok) throw new Error(data.error || `Request to ${path} failed (${response.status}).`);
+  return data;
 }
 
-async function withStore(storeName, mode, operation) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, mode);
-    const store = tx.objectStore(storeName);
-    let result;
-    try { result = operation(store); } catch (error) { db.close(); reject(error); return; }
-    tx.oncomplete = () => { db.close(); resolve(result && result.result !== undefined ? result.result : result); };
-    tx.onerror = () => { const error = tx.error; db.close(); reject(error || new Error("Database transaction failed.")); };
-    tx.onabort = () => { const error = tx.error; db.close(); reject(error || new Error("Database transaction was cancelled.")); };
+async function apiGetItems() {
+  const data = await apiRequest("/api/items");
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+async function apiGetMovements(limit = 50) {
+  const data = await apiRequest(`/api/movements?limit=${limit}`);
+  return Array.isArray(data.movements) ? data.movements : [];
+}
+
+async function apiCreateItem({ sku, name, unit, reorder_level }) {
+  const data = await apiRequest("/api/items", {
+    method: "POST",
+    body: JSON.stringify({ sku, name, unit, reorder_level }),
   });
+  return data.item;
 }
 
-function requestResult(request) {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+async function apiRecordMovement({ item_id, action, quantity, reason }) {
+  const data = await apiRequest("/api/movements", {
+    method: "POST",
+    body: JSON.stringify({ item_id, action, quantity, reason }),
   });
+  return data; // { movement, item }
 }
 
-async function getAll(storeName) {
-  return withStore(storeName, "readonly", store => store.getAll());
-}
-
-async function migrateLegacyData() {
-  const raw = localStorage.getItem(LEGACY_KEY);
-  if (!raw) return false;
-  const parsed = JSON.parse(raw);
-  const [existingItems, existingMovements] = await Promise.all([getAll("items"), getAll("movements")]);
-  if (existingItems.length || existingMovements.length) return false;
-
-  const db = await openDatabase();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction(["items", "movements"], "readwrite");
-    const items = tx.objectStore("items");
-    const movements = tx.objectStore("movements");
-    (Array.isArray(parsed.items) ? parsed.items : []).forEach(item => items.put(enrichItem(item)));
-    (Array.isArray(parsed.movements) ? parsed.movements : []).forEach(movement => movements.put(movement));
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  }).finally(() => db.close());
-  return true;
-}
+// --- UI helpers ----------------------------------------------------------
 
 function showMessage(message, isError = false) {
   els.banner.textContent = message;
@@ -161,15 +151,17 @@ function render() {
   });
 }
 
+// --- Data loading / writes (all through the API) -------------------------
+
 async function loadAll() {
-  const [items, movements] = await Promise.all([getAll("items"), getAll("movements")]);
+  const [items, movements] = await Promise.all([apiGetItems(), apiGetMovements(50)]);
   state.items = items.map(enrichItem).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   state.movements = movements.sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 50);
   render();
 }
 
-async function addItem(item) {
-  return withStore("items", "readwrite", store => store.add(item));
+async function addItem({ sku, name, unit, reorder_level }) {
+  return apiCreateItem({ sku, name, unit, reorder_level });
 }
 
 async function saveMovement(itemId, action, quantity, reason) {
@@ -180,77 +172,14 @@ async function saveMovement(itemId, action, quantity, reason) {
   }
   if (action === "adjust" && !reason.trim()) throw new Error("Enter a reason for this count adjustment.");
 
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let pendingError = null;
-    let savedItem = null;
-    const tx = db.transaction(["items", "movements"], "readwrite");
-    const items = tx.objectStore("items");
-    const movements = tx.objectStore("movements");
-
-    const finish = (error, value) => {
-      if (settled) return;
-      settled = true;
-      db.close();
-      if (error) reject(error);
-      else resolve(value);
-    };
-
-    tx.oncomplete = () => finish(null, savedItem);
-    tx.onerror = () => { pendingError = pendingError || tx.error || new Error("Could not save the stock movement."); };
-    tx.onabort = () => finish(pendingError || tx.error || new Error("The stock movement was cancelled. Nothing was changed."));
-
-    const getRequest = items.get(itemId);
-    getRequest.onerror = () => {
-      pendingError = getRequest.error || new Error("Could not read the selected item.");
-    };
-    getRequest.onsuccess = () => {
-      try {
-        const current = getRequest.result;
-        if (!current) throw new Error("That item could not be found. Refresh the inventory and try again.");
-
-        const item = enrichItem(current);
-        let nextQuantity;
-        let delta;
-
-        if (action === "in") {
-          delta = roundQty(quantity);
-          nextQuantity = roundQty(item.quantity + delta);
-        } else if (action === "out") {
-          if (quantity > item.quantity) throw new Error(`Only ${item.quantity} ${item.unit} are available.`);
-          delta = roundQty(-quantity);
-          nextQuantity = roundQty(item.quantity + delta);
-        } else {
-          nextQuantity = roundQty(quantity);
-          delta = roundQty(nextQuantity - item.quantity);
-        }
-
-        const timestamp = new Date();
-        savedItem = enrichItem({ ...item, quantity: nextQuantity, updated_at: timestamp.toISOString() });
-
-        // Both writes share one transaction: either the quantity and its history
-        // entry are saved together, or neither change is committed.
-        items.put(savedItem);
-        movements.add({
-          created_at: timestamp.toLocaleString(),
-          created_at_iso: timestamp.toISOString(),
-          item_id: item.id,
-          item_name: item.name,
-          sku: item.sku,
-          unit: item.unit,
-          action,
-          delta,
-          resulting_qty: nextQuantity,
-          reason: reason.trim() || (action === "in" ? "Stock received" : action === "out" ? "Stock used" : "Count adjustment")
-        });
-      } catch (error) {
-        pendingError = error;
-        try { tx.abort(); } catch (_) { finish(error); }
-      }
-    };
-  });
+  // The server applies the movement and the quantity update in one
+  // transaction and returns the updated item, so there is no local
+  // quantity math here anymore.
+  const result = await apiRecordMovement({ item_id: itemId, action, quantity, reason: reason.trim() });
+  return enrichItem(result.item);
 }
+
+// --- Events ---------------------------------------------------------------
 
 els.moveAction.addEventListener("change", updateActionFields);
 els.movementForm.addEventListener("submit", async event => {
@@ -296,7 +225,7 @@ els.itemForm.addEventListener("submit", async event => {
     if (!sku || !name) throw new Error("SKU and item name are required.");
     if (!Number.isFinite(reorder) || reorder < 0) throw new Error("Low-stock alert must be 0 or greater.");
     if (state.items.some(item => String(item.sku).toLowerCase() === sku.toLowerCase())) throw new Error("That SKU already exists.");
-    await addItem({ sku, name, unit, quantity: 0, reorder_level: roundQty(reorder) });
+    await addItem({ sku, name, unit, reorder_level: roundQty(reorder) });
     els.itemSku.value = "";
     els.itemName.value = "";
     els.itemReorder.value = "0";
@@ -312,22 +241,17 @@ els.toggleLowStock.addEventListener("click", () => {
   render();
 });
 els.refreshBtn.addEventListener("click", async () => {
-  try { await loadAll(); showMessage("Stock list refreshed from this device."); }
+  try { await loadAll(); showMessage("Stock list refreshed from the server."); }
   catch (error) { showMessage(error.message, true); }
 });
 
 async function startApp() {
-  if (!("indexedDB" in window)) throw new Error("This browser does not support local inventory storage.");
-  const migrated = await migrateLegacyData();
   await loadAll();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     navigator.serviceWorker.register("./sw.js").catch(error => console.warn("Offline app caching could not be enabled:", error));
   }
-  if (migrated) showMessage("Your existing inventory was safely moved into the offline database.");
-  else showMessage(navigator.onLine ? "Ready. Your inventory is saved on this device." : "Offline mode: your inventory is available on this device.");
-  window.addEventListener("online", () => showMessage("Back online. Your local inventory remains available."));
-  window.addEventListener("offline", () => showMessage("Offline mode: changes continue saving on this device."));
+  showMessage("Ready. Your inventory is stored on this device (SQLite, via the local server).");
 }
 
 updateActionFields();
-startApp().catch(error => showMessage(error.message, true));
+startApp().catch(error => showMessage(error.message || "Could not reach the local inventory server. Make sure it is running.", true));
