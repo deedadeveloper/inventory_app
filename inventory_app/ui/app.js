@@ -222,15 +222,15 @@ els.itemForm.addEventListener("submit", async event => {
     const name = els.itemName.value.trim();
     const unit = els.itemUnit.value.trim() || "units";
     const reorder = Number(els.itemReorder.value);
-    if (!sku || !name) throw new Error("SKU and item name are required.");
+    if (!name) throw new Error("Item name is required.");
     if (!Number.isFinite(reorder) || reorder < 0) throw new Error("Low-stock alert must be 0 or greater.");
-    if (state.items.some(item => String(item.sku).toLowerCase() === sku.toLowerCase())) throw new Error("That SKU already exists.");
-    await addItem({ sku, name, unit, reorder_level: roundQty(reorder) });
+    if (sku && state.items.some(item => String(item.sku).toLowerCase() === sku.toLowerCase())) throw new Error("That SKU already exists.");
+    const created = await addItem({ sku, name, unit, reorder_level: roundQty(reorder) });
     els.itemSku.value = "";
     els.itemName.value = "";
     els.itemReorder.value = "0";
     await loadAll();
-    showMessage(`Added ${name} (${sku}).`);
+    showMessage(`Added ${created.name} (${created.sku}).`);
   } catch (error) { showMessage(error.message, true); }
 });
 

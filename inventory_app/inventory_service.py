@@ -70,6 +70,7 @@ class InventoryService:
 
     def create_item(self, sku: str, name: str, unit: str = "units", reorder_level: float = 0) -> dict:
         clean_name = (name or "").strip()
+        auto_sku = not (sku or "").strip()
         clean_sku = (sku or "").strip().upper() or make_auto_sku(clean_name)
         clean_unit = (unit or "units").strip() or "units"
         reorder_scaled = to_scaled(reorder_level)
@@ -82,6 +83,19 @@ class InventoryService:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE;")
+            if auto_sku:
+                # Auto-generated SKUs must never collide: same name twice
+                # becomes NAME, NAME-2, NAME-3, ...
+                base = clean_sku
+                candidate = base
+                suffix = 2
+                while conn.execute(
+                    "SELECT 1 FROM items WHERE sku = ? COLLATE NOCASE", (candidate,)
+                ).fetchone():
+                    tail = f"-{suffix}"
+                    candidate = base[: 24 - len(tail)] + tail
+                    suffix += 1
+                clean_sku = candidate
             cur = conn.execute(
                 """
                 INSERT INTO items (sku, name, unit, quantity_scaled, reorder_level_scaled)
