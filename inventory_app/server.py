@@ -125,6 +125,7 @@ class InventoryRequestHandler(BaseHTTPRequestHandler):
                     name=payload.get("name", ""),
                     unit=payload.get("unit", "units"),
                     reorder_level=payload.get("reorder_level", 0),
+                    quantity=payload.get("quantity", 0),
                 )
                 self._send_json(201, {"item": item})
             except ValueError as exc:

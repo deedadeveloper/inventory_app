@@ -68,17 +68,20 @@ class InventoryService:
         finally:
             conn.close()
 
-    def create_item(self, sku: str, name: str, unit: str = "units", reorder_level: float = 0) -> dict:
+    def create_item(self, sku: str, name: str, unit: str = "units", reorder_level: float = 0, quantity: float = 0) -> dict:
         clean_name = (name or "").strip()
         auto_sku = not (sku or "").strip()
         clean_sku = (sku or "").strip().upper() or make_auto_sku(clean_name)
         clean_unit = (unit or "units").strip() or "units"
         reorder_scaled = to_scaled(reorder_level)
+        quantity_scaled = to_scaled(quantity)
 
         if not clean_name:
             raise ValueError("Item name is required.")
         if reorder_scaled < 0:
             raise ValueError("Reorder level cannot be negative.")
+        if quantity_scaled < 0:
+            raise ValueError("Starting quantity cannot be negative.")
 
         conn = self._connect()
         try:
@@ -99,11 +102,19 @@ class InventoryService:
             cur = conn.execute(
                 """
                 INSERT INTO items (sku, name, unit, quantity_scaled, reorder_level_scaled)
-                VALUES (?, ?, ?, 0, ?)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (clean_sku, clean_name, clean_unit, reorder_scaled),
+                (clean_sku, clean_name, clean_unit, quantity_scaled, reorder_scaled),
             )
             item_id = cur.lastrowid
+            if quantity_scaled > 0:
+                conn.execute(
+                    """
+                    INSERT INTO movements (item_id, action, delta_scaled, resulting_qty_scaled, reason)
+                    VALUES (?, 'in', ?, ?, 'Initial stock')
+                    """,
+                    (item_id, quantity_scaled, quantity_scaled),
+                )
             conn.execute("COMMIT;")
             return self.get_item(item_id, conn=conn)
         except sqlite3.IntegrityError as exc:

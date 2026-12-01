@@ -12,7 +12,7 @@ An inventory app with a Python + SQLite backend and an installable Progressive W
 The server must be running for the app to work. The frontend talks directly to the API on the same server:
 
 - `GET /api/items` — list items (add `?low_stock=1` for low-stock only)
-- `POST /api/items` — create an item (`sku`, `name`, `unit`, `reorder_level`)
+- `POST /api/items` — create an item (`sku`, `name`, `unit`, `reorder_level`, `quantity` — starting quantity, default 0; a starting quantity over 0 is recorded as an "Initial stock" movement)
 - `GET /api/movements?limit=50` — recent movement history
 - `POST /api/movements` — record a movement (`item_id`, `action` `in`/`out`/`adjust`, `quantity`, `reason`)
 

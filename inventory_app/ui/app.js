@@ -28,6 +28,7 @@ const els = {
   itemSku: document.getElementById("itemSku"),
   itemName: document.getElementById("itemName"),
   itemUnit: document.getElementById("itemUnit"),
+  itemQty: document.getElementById("itemQty"),
   itemReorder: document.getElementById("itemReorder"),
   searchInput: document.getElementById("searchInput"),
   toggleLowStock: document.getElementById("toggleLowStock"),
@@ -59,10 +60,10 @@ async function apiGetMovements(limit = 50) {
   return Array.isArray(data.movements) ? data.movements : [];
 }
 
-async function apiCreateItem({ sku, name, unit, reorder_level }) {
+async function apiCreateItem({ sku, name, unit, reorder_level, quantity }) {
   const data = await apiRequest("/api/items", {
     method: "POST",
-    body: JSON.stringify({ sku, name, unit, reorder_level }),
+    body: JSON.stringify({ sku, name, unit, reorder_level, quantity }),
   });
   return data.item;
 }
@@ -160,8 +161,8 @@ async function loadAll() {
   render();
 }
 
-async function addItem({ sku, name, unit, reorder_level }) {
-  return apiCreateItem({ sku, name, unit, reorder_level });
+async function addItem({ sku, name, unit, reorder_level, quantity }) {
+  return apiCreateItem({ sku, name, unit, reorder_level, quantity });
 }
 
 async function saveMovement(itemId, action, quantity, reason) {
@@ -221,16 +222,19 @@ els.itemForm.addEventListener("submit", async event => {
     const sku = els.itemSku.value.trim().toUpperCase();
     const name = els.itemName.value.trim();
     const unit = els.itemUnit.value.trim() || "units";
+    const quantity = Number(els.itemQty.value);
     const reorder = Number(els.itemReorder.value);
     if (!name) throw new Error("Item name is required.");
+    if (!Number.isFinite(quantity) || quantity < 0) throw new Error("Starting quantity must be 0 or greater.");
     if (!Number.isFinite(reorder) || reorder < 0) throw new Error("Low-stock alert must be 0 or greater.");
     if (sku && state.items.some(item => String(item.sku).toLowerCase() === sku.toLowerCase())) throw new Error("That SKU already exists.");
-    const created = await addItem({ sku, name, unit, reorder_level: roundQty(reorder) });
+    const created = await addItem({ sku, name, unit, reorder_level: roundQty(reorder), quantity: roundQty(quantity) });
     els.itemSku.value = "";
     els.itemName.value = "";
+    els.itemQty.value = "0";
     els.itemReorder.value = "0";
     await loadAll();
-    showMessage(`Added ${created.name} (${created.sku}).`);
+    showMessage(`Added ${created.name} (${created.sku}) — ${created.quantity} ${created.unit} on hand.`);
   } catch (error) { showMessage(error.message, true); }
 });
 
